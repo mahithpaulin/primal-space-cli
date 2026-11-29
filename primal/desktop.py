@@ -78,6 +78,7 @@ class DesktopApp(tk.Tk):
         notebook.bind("<<NotebookTabChanged>>", self._on_tab)
         self._build_overview(notebook)
         self._build_compute(notebook)
+        self._build_city(notebook)
         self._build_history(notebook)
         self._build_settings(notebook)
         self._build_messages(notebook)
@@ -144,6 +145,7 @@ class DesktopApp(tk.Tk):
         shortcuts.pack(fill="x", pady=(14, 0))
         ttk.Label(shortcuts, text="Go to", style="Hint.TLabel").pack(side="left", padx=(0, 8))
         for label, tab in (
+            ("City", "City"),
             ("Compute", "Compute"),
             ("Messages", "Messages"),
             ("History", "History"),
@@ -233,6 +235,103 @@ class DesktopApp(tk.Tk):
             style="Hint.TLabel",
             wraplength=700,
         ).pack(fill="x", pady=(14, 0))
+
+    def _build_city(self, notebook):
+        frame = self._tab("City")
+        toolbar = ttk.Frame(frame)
+        toolbar.pack(fill="x")
+        ttk.Label(toolbar, text="Citizenship, address, perks and neighbourhood").pack(side="left")
+        ttk.Button(toolbar, text="Refresh", command=self._refresh_city).pack(side="right")
+        ttk.Button(toolbar, text="Accept charter", command=self._apply_citizenship).pack(
+            side="right", padx=(0, 8)
+        )
+
+        summary = ttk.Frame(frame)
+        summary.pack(fill="x", pady=(10, 0))
+        ttk.Label(summary, textvariable=self._var("city_address"), style="Value.TLabel").pack(side="left")
+        ttk.Label(summary, textvariable=self._var("city_state"), style="Hint.TLabel").pack(
+            side="left", padx=(12, 0)
+        )
+        ttk.Label(summary, textvariable=self._var("city_balance"), style="Hint.TLabel").pack(
+            side="left", padx=(12, 0)
+        )
+
+        body = ttk.Frame(frame)
+        body.pack(fill="both", expand=True, pady=(10, 0))
+        self._city = tk.Text(body, height=16, wrap="word", state="disabled")
+        scroll = ttk.Scrollbar(body, command=self._city.yview)
+        self._city.configure(yscrollcommand=scroll.set)
+        self._city.pack(side="left", fill="both", expand=True)
+        scroll.pack(side="right", fill="y")
+
+    def _refresh_city(self):
+        config = load_config()
+        if not config.get("device_id") or not config.get("token"):
+            self._set_city("Connect this machine first to become a citizen.")
+            return
+        try:
+            client = ApiClient(
+                config["server_url"],
+                token=config.get("token"),
+                timeout=config.get("request_timeout", 20),
+            )
+            citizenship = client.citizenship().get("citizenship") or {}
+            benefits = client.benefits(device_id=config["device_id"])
+            neighbourhood = client.neighbourhood(device_id=config["device_id"], limit=20)
+            districts = client.districts(device_id=config["device_id"])
+        except Exception as error:
+            self._set_city(f"Could not load the city: {error}")
+            return
+        self._var("city_address").set(citizenship.get("address") or "not issued yet")
+        self._var("city_state").set(f"state {citizenship.get('state') or 'unknown'}")
+        self._var("city_balance").set(f"balance {float(benefits.get('balance') or 0):.3f} CU")
+        lines = []
+        lines.append("City perks")
+        for benefit in benefits.get("benefits") or []:
+            lines.append(
+                f"  {benefit.get('id')} - {benefit.get('label')} ({benefit.get('cost')} CU)"
+            )
+        owned = ", ".join(item.get("label", item.get("id")) for item in benefits.get("redeemed") or [])
+        lines.append(f"  owned: {owned or 'nothing yet'}")
+        lines.append("")
+        lines.append("Neighbourhood")
+        for citizen in neighbourhood.get("citizens") or []:
+            lines.append(
+                f"  {citizen.get('address') or 'unassigned'} - {citizen.get('name')} "
+                f"({citizen.get('connections')} connections, {float(citizen.get('balance') or 0):.3f} CU)"
+            )
+        lines.append("")
+        lines.append("Districts")
+        for district in districts.get("districts") or []:
+            lines.append(
+                f"  {district.get('name')} - {district.get('kind')} "
+                f"({district.get('member_count')} members, {district.get('post_count')} posts)"
+            )
+        self._set_city("\n".join(lines))
+
+    def _apply_citizenship(self):
+        config = load_config()
+        if not config.get("device_id") or not config.get("token"):
+            self._set_city("Connect this machine first.")
+            return
+        try:
+            client = ApiClient(
+                config["server_url"],
+                token=config.get("token"),
+                timeout=config.get("request_timeout", 20),
+            )
+            charter = client.charter()
+            client.apply_citizenship(config["device_id"], charter.get("version"), True)
+        except Exception as error:
+            self._set_city(f"Could not apply for citizenship: {error}")
+            return
+        self._refresh_city()
+
+    def _set_city(self, value):
+        self._city.configure(state="normal")
+        self._city.delete("1.0", "end")
+        self._city.insert("1.0", value)
+        self._city.configure(state="disabled")
 
     def _build_history(self, notebook):
         frame = self._tab("History")

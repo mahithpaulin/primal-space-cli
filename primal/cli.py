@@ -20,6 +20,7 @@ from .config import (
 from .device import device_info
 from .heartbeat import run_heartbeat, send_once
 from .terminal import run_pending, terminal_payload
+from .supervisor import ensure_daemons, run_supervisor
 from .wallet import (
     WALLET_FILE,
     caps as compute_caps,
@@ -134,6 +135,16 @@ def _ensure_heartbeat(config):
     return pid
 
 
+def _ensure_supervisor(config):
+    if not config.get("device_id") or not config.get("token"):
+        return None
+    pid = running_pid("supervisor")
+    if pid:
+        return pid
+    pid = start_daemon("supervisor", ["_supervisor"])
+    return pid
+
+
 def _heartbeat_now(config, quiet=False):
     try:
         response, metrics, worker = send_once(config)
@@ -242,6 +253,9 @@ def cmd_connect(args):
         return 0
     pid = _ensure_heartbeat(config)
     print(f"Heartbeat running (pid {pid})")
+    supervisor_pid = _ensure_supervisor(config)
+    if supervisor_pid:
+        print(f"Supervisor running (pid {supervisor_pid}); it restarts the worker and heartbeat if they die.")
     if (config.get("compute_mode") or "off") == "lend" and config.get("auto_lend_on_start", True):
         print("Active compute: lending is enabled for this session.")
     print(DASHBOARD_HINT.format(server=config["server_url"]))
@@ -367,6 +381,41 @@ def cmd_monitor(args):
     return 0
 
 
+def cmd_supervisor(args):
+    action = args.supervisor_command
+    config = load_config()
+    if action == "status":
+        pid = running_pid("supervisor")
+        worker_pid = running_pid("worker")
+        heartbeat_pid = running_pid("heartbeat")
+        print(f"Supervisor: {'running pid ' + str(pid) if pid else 'stopped'}")
+        print(f"Heartbeat daemon: {'running pid ' + str(heartbeat_pid) if heartbeat_pid else 'stopped'}")
+        print(f"Worker daemon: {'running pid ' + str(worker_pid) if worker_pid else 'stopped'}")
+        return 0
+    if action == "start":
+        if not config.get("device_id") or not config.get("token"):
+            raise RuntimeError("device is not registered; run: primal connect")
+        pid = _ensure_supervisor(config)
+        print(f"Supervisor running (pid {pid}); it keeps the worker and heartbeat alive.")
+        return 0
+    if action == "stop":
+        pid = stop_daemon("supervisor", timeout=8)
+        if pid:
+            print(f"Supervisor stopped (pid {pid}).")
+        else:
+            print("Supervisor is not running.")
+        return 0
+    if action == "check":
+        actions = ensure_daemons()
+        if actions:
+            for action in actions:
+                print(action)
+        else:
+            print("Heartbeat and worker are running as expected.")
+        return 0
+    raise RuntimeError(f"unknown supervisor action: {action}")
+
+
 def cmd_terminal(args):
     action = args.terminal_command
     config = load_config()
@@ -415,6 +464,9 @@ def cmd_worker(args):
         save_config(config)
         pid = start_daemon("worker", ["_worker"])
         print(f"Worker started (pid {pid}, log {log_path('worker')})")
+        supervisor_pid = _ensure_supervisor(config)
+        if supervisor_pid:
+            print(f"Supervisor running (pid {supervisor_pid}); the worker restarts itself if it dies.")
         print(
             "Limits: "
             f"cpu<={config.get('maximum_cpu_usage')}% "
@@ -509,6 +561,7 @@ def cmd_config(args):
 
 def cmd_disconnect(args):
     config = load_config()
+    supervisor_pid = stop_daemon("supervisor", timeout=8)
     worker_pid = stop_daemon("worker", timeout=25)
     heartbeat_pid = stop_daemon("heartbeat", timeout=8)
     write_worker_status({"status": "stopped", "current_task_id": None})
@@ -520,6 +573,8 @@ def cmd_disconnect(args):
         except ApiError as error:
             server_error = str(error)
 
+    if supervisor_pid:
+        print(f"Supervisor stopped (pid {supervisor_pid}).")
     if worker_pid:
         print(f"Worker stopped (pid {worker_pid}).")
     if heartbeat_pid:
@@ -998,6 +1053,12 @@ def build_parser():
         worker_sub.add_parser(action)
     worker_parser.set_defaults(func=cmd_worker)
 
+    supervisor_parser = subparsers.add_parser("supervisor", help="keep background compute alive")
+    supervisor_sub = supervisor_parser.add_subparsers(dest="supervisor_command", required=True)
+    for action in ("start", "stop", "status", "check"):
+        supervisor_sub.add_parser(action)
+    supervisor_parser.set_defaults(func=cmd_supervisor)
+
     terminal_parser = subparsers.add_parser("terminal", help="opt in to operator terminal commands")
     terminal_sub = terminal_parser.add_subparsers(dest="terminal_command", required=True)
     for action in ("enable", "disable", "status", "run"):
@@ -1118,6 +1179,7 @@ def build_parser():
 
     subparsers.add_parser("_heartbeat", help=argparse.SUPPRESS).set_defaults(func=lambda _args: run_heartbeat())
     subparsers.add_parser("_worker", help=argparse.SUPPRESS).set_defaults(func=lambda _args: run_worker())
+    subparsers.add_parser("_supervisor", help=argparse.SUPPRESS).set_defaults(func=lambda _args: run_supervisor())
     agent_daemon = subparsers.add_parser("_agent", help=argparse.SUPPRESS)
     agent_daemon.set_defaults(func=lambda _args: run_agent_daemon())
     sandbox_parser = subparsers.add_parser("_sandbox", help=argparse.SUPPRESS)

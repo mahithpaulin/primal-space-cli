@@ -109,6 +109,7 @@ class DesktopApp(tk.Tk):
             ("Caps today", "caps"),
             ("Last task", "task"),
             ("Background", "service"),
+            ("Supervisor", "supervisor"),
             ("Remote terminal", "terminal"),
         )
         for index, (label, key) in enumerate(rows):
@@ -129,6 +130,8 @@ class DesktopApp(tk.Tk):
             ("Stop worker", ["worker", "stop"]),
             ("Pause", ["worker", "pause"]),
             ("Resume", ["worker", "resume"]),
+            ("Start supervisor", ["supervisor", "start"]),
+            ("Stop supervisor", ["supervisor", "stop"]),
         )
         for index, (label, arguments) in enumerate(buttons):
             ttk.Button(
@@ -576,6 +579,11 @@ class DesktopApp(tk.Tk):
         if heartbeat_pid or worker_pid:
             service += " · detached"
         self._var("service").set(service)
+        supervisor_pid = running_pid("supervisor")
+        supervisor_text = f"running pid {supervisor_pid}" if supervisor_pid else "stopped"
+        if supervisor_pid:
+            supervisor_text += " · restarts dead daemons"
+        self._var("supervisor").set(supervisor_text)
         terminal = "enabled" if config.get("terminal_enabled") else "disabled"
         terminal += " · commands from the operator console"
         self._var("terminal").set(terminal)

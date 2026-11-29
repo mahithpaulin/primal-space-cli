@@ -21,6 +21,7 @@ from .device import device_info
 from .heartbeat import run_heartbeat, send_once
 from .terminal import run_pending, terminal_payload
 from .supervisor import ensure_daemons, run_supervisor
+from . import city as city_api
 from .wallet import (
     WALLET_FILE,
     caps as compute_caps,
@@ -379,6 +380,53 @@ def cmd_monitor(args):
             break
         time.sleep(interval)
     return 0
+
+
+def cmd_citizen(args):
+    config = load_config()
+    if not config.get("device_id") or not config.get("token"):
+        raise RuntimeError("device is not registered; run: primal connect")
+    if args.citizen_command == "charter":
+        city_api.print_charter(city_api.client_for(config).charter())
+        return 0
+    if args.citizen_command == "apply":
+        return city_api.apply_citizenship(config, accept=bool(args.yes))
+    if args.citizen_command == "status":
+        payload = city_api.client_for(config).citizenship(config["device_id"])
+        city_api.print_citizenship(payload.get("citizenship") or {})
+        return 0
+    raise RuntimeError(f"unknown citizen action: {args.citizen_command}")
+
+
+def cmd_city(args):
+    config = load_config()
+    if args.city_command == "request":
+        return city_api.city_request(
+            config,
+            args.request,
+            kind=args.kind,
+            mode=args.mode,
+            device_id=args.device_id,
+            wait=not args.no_wait,
+        )
+    if args.city_command == "citizens":
+        return city_api.city_citizens(config)
+    if args.city_command == "ledger":
+        return city_api.city_ledger(config)
+    if args.city_command == "perks":
+        return city_api.city_benefits(config, redeem=args.redeem)
+    if args.city_command == "district":
+        return city_api.city_districts(
+            config,
+            action=args.district_action,
+            name=args.name,
+            district_id=args.district_id,
+            post_title=args.title,
+            post_body=args.body,
+        )
+    if args.city_command == "neighbourhood":
+        return city_api.city_neighbourhood(config, limit=args.limit)
+    raise RuntimeError(f"unknown city action: {args.city_command}")
 
 
 def cmd_supervisor(args):
@@ -1052,6 +1100,44 @@ def build_parser():
     for action in ("start", "stop", "pause", "resume", "cancel"):
         worker_sub.add_parser(action)
     worker_parser.set_defaults(func=cmd_worker)
+
+    citizen_parser = subparsers.add_parser("citizen", help="citizenship, charter and address")
+    citizen_sub = citizen_parser.add_subparsers(dest="citizen_command", required=True)
+    citizen_sub.add_parser("charter")
+    citizen_apply = citizen_sub.add_parser("apply")
+    citizen_apply.add_argument("--yes", action="store_true")
+    citizen_sub.add_parser("status")
+    citizen_parser.set_defaults(func=cmd_citizen)
+
+    city_parser = subparsers.add_parser("city", help="city hall requests and treasury")
+    city_sub = city_parser.add_subparsers(dest="city_command", required=True)
+    city_request = city_sub.add_parser("request")
+    city_request.add_argument("request")
+    city_request.add_argument("--kind", default="auto", choices=["auto", "shell", "python", "http"])
+    city_request.add_argument("--mode", default="fanout", choices=["fanout", "single"])
+    city_request.add_argument("--device-id", default=None)
+    city_request.add_argument("--no-wait", action="store_true")
+    city_sub.add_parser("citizens")
+    city_sub.add_parser("ledger")
+
+    city_perks = city_sub.add_parser("perks", help="city perks catalogue and redemption")
+    city_perks.add_argument("--redeem", help="redeem a perk id for this device")
+
+    city_district = city_sub.add_parser("district", help="districts: forums, guilds, boards")
+    city_district.add_argument(
+        "district_action",
+        nargs="?",
+        choices=["list", "create", "join", "leave", "post"],
+        default="list",
+    )
+    city_district.add_argument("--name", help="district name for create")
+    city_district.add_argument("--district-id", help="district id for join/leave/post")
+    city_district.add_argument("--title", help="post title")
+    city_district.add_argument("--body", help="post body")
+
+    city_neighbourhood = city_sub.add_parser("neighbourhood", help="citizens ranked by connection")
+    city_neighbourhood.add_argument("--limit", type=int, default=30)
+    city_parser.set_defaults(func=cmd_city)
 
     supervisor_parser = subparsers.add_parser("supervisor", help="keep background compute alive")
     supervisor_sub = supervisor_parser.add_subparsers(dest="supervisor_command", required=True)

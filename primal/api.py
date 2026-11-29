@@ -134,6 +134,40 @@ class ApiClient:
             payload["error"] = error
         return self.request("POST", "/api/v1/terminal/result", payload)
 
+    def charter(self):
+        return self.request("GET", "/api/v1/charter", token=None)
+
+    def citizenship(self, device_id):
+        return self.request(
+            "GET",
+            f"/api/v1/citizenship?device_id={urllib.parse.quote(device_id)}",
+        )
+
+    def apply_citizenship(self, device_id, terms_version=None, accepted=True):
+        payload = {"device_id": device_id, "accepted": accepted}
+        if terms_version:
+            payload["terms_version"] = terms_version
+        return self.request("POST", "/api/v1/citizenship", payload)
+
+    def city_request(self, input_text, kind="auto", mode="fanout", device_id=None, admin_key=None):
+        payload = {"input": input_text, "kind": kind, "mode": mode}
+        if device_id:
+            payload["device_id"] = device_id
+        return self.request("POST", "/api/v1/city/request", payload, admin_key=admin_key)
+
+    def city_job(self, job_id, admin_key=None):
+        return self.request(
+            "GET",
+            f"/api/v1/core/run?job_id={urllib.parse.quote(job_id)}",
+            admin_key=admin_key,
+        )
+
+    def city_citizens(self, admin_key=None):
+        return self.request("GET", "/api/v1/city/request?view=citizens", admin_key=admin_key)
+
+    def city_ledger(self, admin_key=None):
+        return self.request("GET", "/api/v1/treasury", admin_key=admin_key)
+
     def get_devices(self):
         return self.request("GET", "/api/v1/devices", token=None)
 
@@ -240,3 +274,35 @@ class ApiClient:
             token=None,
             admin_key=admin_key,
         )
+
+
+    def benefits(self, device_id=None, admin_key=None):
+        query = f"?device_id={device_id}" if device_id else ""
+        return self.request("GET", f"/api/v1/benefits{query}", admin_key=admin_key)
+
+    def redeem_benefit(self, device_id, benefit_id, admin_key=None):
+        return self.request(
+            "POST",
+            "/api/v1/benefits",
+            {"device_id": device_id, "benefit_id": benefit_id},
+            admin_key=admin_key,
+        )
+
+    def districts(self, device_id=None, district_id=None, admin_key=None):
+        params = []
+        if device_id:
+            params.append(f"device_id={device_id}")
+        if district_id:
+            params.append(f"district_id={district_id}")
+        query = f"?{'&'.join(params)}" if params else ""
+        return self.request("GET", f"/api/v1/districts{query}", admin_key=admin_key)
+
+    def district_action(self, payload, admin_key=None):
+        return self.request("POST", "/api/v1/districts", payload, admin_key=admin_key)
+
+    def neighbourhood(self, device_id=None, limit=30, admin_key=None):
+        params = []
+        if device_id:
+            params.append(f"device_id={device_id}")
+        params.append(f"limit={limit}")
+        return self.request("GET", f"/api/v1/neighbourhood?{'&'.join(params)}", admin_key=admin_key)

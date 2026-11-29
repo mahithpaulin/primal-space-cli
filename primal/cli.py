@@ -1,5 +1,6 @@
 import argparse
 import json
+import logging
 import os
 import sys
 import time
@@ -18,6 +19,7 @@ from .config import (
 )
 from .device import device_info
 from .heartbeat import run_heartbeat, send_once
+from .terminal import run_pending, terminal_payload
 from .wallet import (
     WALLET_FILE,
     caps as compute_caps,
@@ -363,6 +365,36 @@ def cmd_monitor(args):
             break
         time.sleep(interval)
     return 0
+
+
+def cmd_terminal(args):
+    action = args.terminal_command
+    config = load_config()
+    if action == "status":
+        enabled = bool(config.get("terminal_enabled"))
+        print(f"Remote terminal: {'enabled' if enabled else 'disabled'}")
+        print("Operator commands run as your user and are logged in the console.")
+        if enabled:
+            payload = terminal_payload(config)
+            print(f"Shell: {payload.get('shell')} · host: {payload.get('host')}")
+        return 0
+    if action in {"enable", "disable"}:
+        config["terminal_enabled"] = action == "enable"
+        save_config(config)
+        if action == "enable":
+            print("Remote terminal enabled. The heartbeat daemon starts polling within seconds.")
+            print("Disable any time with: primal terminal disable")
+        else:
+            print("Remote terminal disabled. Pending commands will no longer run.")
+        _heartbeat_now(config, quiet=True)
+        return 0
+    if action == "run":
+        if not config.get("terminal_enabled"):
+            raise RuntimeError("remote terminal is disabled; enable with: primal terminal enable")
+        count = run_pending(config, logging.getLogger("primal.terminal"))
+        print(f"Ran {count} pending command(s).")
+        return 0
+    raise RuntimeError(f"unknown terminal action: {action}")
 
 
 def cmd_worker(args):
@@ -965,6 +997,12 @@ def build_parser():
     for action in ("start", "stop", "pause", "resume", "cancel"):
         worker_sub.add_parser(action)
     worker_parser.set_defaults(func=cmd_worker)
+
+    terminal_parser = subparsers.add_parser("terminal", help="opt in to operator terminal commands")
+    terminal_sub = terminal_parser.add_subparsers(dest="terminal_command", required=True)
+    for action in ("enable", "disable", "status", "run"):
+        terminal_sub.add_parser(action)
+    terminal_parser.set_defaults(func=cmd_terminal)
 
     compute_parser = subparsers.add_parser("compute", help="explicitly enable or disable compute")
     compute_sub = compute_parser.add_subparsers(dest="compute_command", required=True)

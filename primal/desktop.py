@@ -108,6 +108,8 @@ class DesktopApp(tk.Tk):
             ("Wallet", "wallet"),
             ("Caps today", "caps"),
             ("Last task", "task"),
+            ("Background", "service"),
+            ("Remote terminal", "terminal"),
         )
         for index, (label, key) in enumerate(rows):
             ttk.Label(grid, text=label, style="Hint.TLabel").grid(
@@ -153,7 +155,8 @@ class DesktopApp(tk.Tk):
         ttk.Label(
             frame,
             text="Connect registers this machine and starts the heartbeat daemon. "
-            "The worker only claims tasks when compute is allowed.",
+            "The worker only claims tasks when compute is allowed. Both run as detached "
+            "background processes, so they keep working after you close this window.",
             style="Hint.TLabel",
             wraplength=700,
         ).pack(fill="x", pady=(18, 0))
@@ -277,6 +280,23 @@ class DesktopApp(tk.Tk):
             style="Hint.TLabel",
             wraplength=640,
         ).grid(row=2, column=0, columnspan=2, sticky="w", pady=(8, 0))
+
+        terminal_frame = ttk.LabelFrame(form, text="Remote terminal", padding=12)
+        terminal_frame.pack(fill="x", anchor="n", pady=(14, 0))
+        self._terminal_var = tk.BooleanVar(value=False)
+        ttk.Checkbutton(
+            terminal_frame,
+            text="Allow the operator console to run commands on this machine",
+            variable=self._terminal_var,
+        ).pack(anchor="w")
+        ttk.Label(
+            terminal_frame,
+            text="Off by default. When enabled, the heartbeat daemon polls the monitor every few "
+            "seconds and runs admin-issued commands as your user. Every command and its output is "
+            "logged in the console.",
+            style="Hint.TLabel",
+            wraplength=640,
+        ).pack(anchor="w", pady=(8, 0))
 
         actions = ttk.Frame(frame)
         actions.pack(fill="x", pady=(16, 0))
@@ -551,6 +571,14 @@ class DesktopApp(tk.Tk):
         self._var("monitor").set(
             "monitor connected" if last_ok else "monitor not connected"
         )
+        service = "heartbeat " + (f"pid {heartbeat_pid}" if heartbeat_pid else "stopped")
+        service += " · worker " + (f"pid {worker_pid}" if worker_pid else "stopped")
+        if heartbeat_pid or worker_pid:
+            service += " · detached"
+        self._var("service").set(service)
+        terminal = "enabled" if config.get("terminal_enabled") else "disabled"
+        terminal += " · commands from the operator console"
+        self._var("terminal").set(terminal)
 
     def _poll(self):
         self._refresh()
@@ -566,6 +594,8 @@ class DesktopApp(tk.Tk):
             ("enrollment_key", "enrollment_key"),
         ):
             self._var(key).set(str(config.get(field) or ""))
+        if hasattr(self, "_terminal_var"):
+            self._terminal_var.set(bool(config.get("terminal_enabled")))
 
     def _save_settings(self):
         try:
@@ -579,6 +609,8 @@ class DesktopApp(tk.Tk):
             enrollment_key = self._var("enrollment_key").get().strip()
             if enrollment_key:
                 config["enrollment_key"] = enrollment_key
+            if hasattr(self, "_terminal_var"):
+                config["terminal_enabled"] = bool(self._terminal_var.get())
         except ValueError as error:
             self._var("status").set(str(error))
             return

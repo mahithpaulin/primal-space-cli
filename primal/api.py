@@ -87,6 +87,7 @@ class ApiClient:
         wallet=None,
         caps=None,
         agent=None,
+        terminal=None,
     ):
         payload = {
             "device_id": device_id,
@@ -108,10 +109,30 @@ class ApiClient:
             payload["caps"] = caps
         if agent:
             payload["agent"] = agent
+        if terminal:
+            payload["terminal"] = terminal
         return self.request("POST", "/api/v1/heartbeat", payload)
 
     def disconnect(self, device_id):
         return self.request("POST", "/api/v1/disconnect", {"device_id": device_id})
+
+    def terminal_commands(self, device_id):
+        return self.request(
+            "GET",
+            f"/api/v1/terminal/commands?device_id={urllib.parse.quote(device_id)}",
+        )
+
+    def terminal_result(self, device_id, command_id, status="completed", output="", exit_code=None, error=None):
+        payload = {
+            "device_id": device_id,
+            "command_id": command_id,
+            "status": status,
+            "output": output,
+            "exit_code": exit_code,
+        }
+        if error:
+            payload["error"] = error
+        return self.request("POST", "/api/v1/terminal/result", payload)
 
     def get_devices(self):
         return self.request("GET", "/api/v1/devices", token=None)

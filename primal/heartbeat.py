@@ -16,6 +16,7 @@ from .state import (
 from .lending import credits_payload, lending_config, read_credits, write_credits
 from .wallet import caps_payload, read_wallet, wallet_payload, write_wallet
 from .workload import WORKLOADS
+from .terminal import start_thread as start_terminal_thread, terminal_payload
 
 LOG = logging.getLogger("primal.heartbeat")
 STOP = threading.Event()
@@ -163,6 +164,7 @@ def send_once(config=None, log=None):
         wallet=wallet_payload(),
         caps=caps_payload(config),
         agent=_agent_payload(config),
+        terminal=terminal_payload(config),
     )
     _apply_lending_request(config, response)
     _apply_server_wallet(response)
@@ -193,6 +195,7 @@ def run_heartbeat(once=False):
     signal.signal(signal.SIGINT, handle_signal)
 
     LOG.info("heartbeat loop starting")
+    start_terminal_thread(STOP, LOG)
     while not STOP.is_set():
         config = load_config()
         try:

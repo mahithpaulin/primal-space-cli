@@ -59,6 +59,7 @@ DEFAULTS = {
     "agent_persona": "",
     "agent_reply_all": False,
     "agent_poll_interval": 20,
+    "terminal_enabled": False,
 }
 
 BOOL_KEYS = {
@@ -69,6 +70,7 @@ BOOL_KEYS = {
     "auto_lend_on_start",
     "agent_enabled",
     "agent_reply_all",
+    "terminal_enabled",
 }
 INT_KEYS = {
     "minimum_battery",
